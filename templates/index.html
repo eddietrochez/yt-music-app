@@ -14,11 +14,11 @@
             display: flex;
             flex-direction: column;
             align-items: center;
-            padding: 40px 20px 100px 20px; /* Extra bottom padding for player bar */
+            padding: 40px 20px;
         }
         .container {
             width: 100%;
-            max-width: 760px;
+            max-width: 700px;
         }
         h1 {
             text-align: center;
@@ -51,21 +51,22 @@
             border-color: #38bdf8;
         }
         button {
-            padding: 12px 20px;
+            padding: 14px 24px;
             border: none;
             border-radius: 8px;
-            font-weight: 600;
-            font-size: 0.9rem;
-            cursor: pointer;
-            transition: opacity 0.2s, background-color 0.2s;
-        }
-        button:hover { opacity: 0.9; }
-        button:disabled { background-color: #475569 !important; cursor: not-allowed; }
-        .search-btn {
             background-color: #38bdf8;
             color: #0f172a;
+            font-weight: 600;
             font-size: 1rem;
-            padding: 14px 24px;
+            cursor: pointer;
+            transition: opacity 0.2s;
+        }
+        button:hover {
+            opacity: 0.9;
+        }
+        button:disabled {
+            background-color: #475569;
+            cursor: not-allowed;
         }
         .status {
             text-align: center;
@@ -82,6 +83,7 @@
             display: flex;
             background-color: #1e293b;
             border-radius: 10px;
+            overflow: hidden;
             border: 1px solid #334155;
             align-items: center;
             padding: 12px;
@@ -122,92 +124,15 @@
             font-size: 0.8rem;
             color: #94a3b8;
         }
-        .actions {
-            display: flex;
-            gap: 8px;
-            flex-shrink: 0;
-        }
-        .preview-btn {
-            background-color: #334155;
-            color: #f8fafc;
-        }
-        .preview-btn.playing {
-            background-color: #e11d48;
-        }
         .download-btn {
+            padding: 10px 16px;
+            font-size: 0.85rem;
             background-color: #10b981;
             color: #fff;
+            flex-shrink: 0;
         }
         .download-btn.loading {
             background-color: #f59e0b;
-        }
-
-        /* Persistent Player Bar */
-        .player-bar {
-            position: fixed;
-            bottom: 0;
-            left: 0;
-            width: 100%;
-            background-color: #0f172a;
-            border-top: 1px solid #334155;
-            padding: 14px 24px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            box-shadow: 0 -4px 15px rgba(0,0,0,0.6);
-            z-index: 1000;
-        }
-        .player-info {
-            flex: 1;
-            font-weight: 600;
-            color: #f8fafc;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            padding-right: 20px;
-        }
-        .player-controls {
-            display: flex;
-            align-items: center;
-            gap: 15px;
-        }
-        .player-controls button {
-            background: none;
-            color: #38bdf8;
-            font-size: 1.4rem;
-            padding: 6px 10px;
-            border-radius: 6px;
-        }
-        .player-controls button:hover {
-            color: #f8fafc;
-            background-color: #1e293b;
-        }
-        /* Mobile Responsiveness */
-        @media (max-width: 600px) {
-            .result-card {
-                flex-direction: column;
-                align-items: stretch;
-                text-align: center;
-            }
-            .thumbnail-wrapper {
-                margin: 0 auto;
-            }
-            .actions {
-                flex-direction: column;
-                width: 100%;
-            }
-            .actions button {
-                width: 100%;
-                padding: 14px;
-            }
-            .player-bar {
-                flex-direction: column;
-                gap: 10px;
-                padding: 10px;
-            }
-            .player-info {
-                padding-right: 0;
-            }
         }
     </style>
 </head>
@@ -215,26 +140,15 @@
 
 <div class="container">
     <h1>YouTube to MP3 Finder</h1>
-    <p class="subtitle">Search, preview a 15s snippet, and download clean audio files.</p>
+    <p class="subtitle">Search any song or paste a video title to get instant MP3 audio.</p>
 
     <div class="search-box">
         <input type="text" id="searchInput" placeholder="Search song, artist, or video name..." />
-        <button id="searchBtn" class="search-btn" onclick="searchMusic()">Search</button>
+        <button id="searchBtn" onclick="searchMusic()">Search</button>
     </div>
 
     <div id="status" class="status"></div>
     <div id="results" class="results-list"></div>
-</div>
-
-<!-- Bottom Sticky Audio Player -->
-<div class="player-bar">
-    <div class="player-info" id="nowPlayingTitle">Queue empty (download songs to populate)</div>
-    <div class="player-controls">
-        <button onclick="playPrevious()" title="Previous Track">⏮</button>
-        <button id="playPauseBtn" onclick="togglePlay()" title="Play/Pause">▶</button>
-        <button onclick="playNext()" title="Next Track">⏭</button>
-    </div>
-    <audio id="mainAudio"></audio>
 </div>
 
 <script>
@@ -242,9 +156,6 @@
     const searchBtn = document.getElementById('searchBtn');
     const statusDiv = document.getElementById('status');
     const resultsDiv = document.getElementById('results');
-
-    let currentAudio = null;
-    let currentPreviewBtn = null;
 
     searchInput.addEventListener('keypress', (e) => {
         if (e.key === 'Enter') searchMusic();
@@ -254,7 +165,6 @@
         const query = searchInput.value.trim();
         if (!query) return;
 
-        stopCurrentPreview();
         statusDiv.innerText = 'Searching YouTube...';
         resultsDiv.innerHTML = '';
         searchBtn.disabled = true;
@@ -293,158 +203,51 @@
                     <div class="video-title" title="${item.title}">${item.title}</div>
                     <div class="video-channel">${item.channel}</div>
                 </div>
-                <div class="actions">
-                    <button class="preview-btn" onclick="togglePreview('${item.id}', this)">
-                        ▶ 15s Sample
-                    </button>
-                    <button class="download-btn" onclick="startDownload('${item.id}', this)">
-                        Download MP3
-                    </button>
-                </div>
+                <button class="download-btn" onclick="startDownload('${item.id}', this)">
+                    Download MP3
+                </button>
             </div>
         `).join('');
     }
 
-    function stopCurrentPreview() {
-        if (currentAudio) {
-            currentAudio.pause();
-            currentAudio = null;
+
+    async function startDownload(videoId, button) {
+    const originalText = button.innerText;
+    button.disabled = true;
+    button.innerText = 'Converting...';
+    button.classList.add('loading');
+
+    const downloadUrl = `/api/download?id=${encodeURIComponent(videoId)}`;
+
+    try {
+        const response = await fetch(downloadUrl);
+        if (!response.ok) {
+            const errText = await response.text();
+            throw new Error(errText || `HTTP ${response.status}`);
         }
-        if (currentPreviewBtn) {
-            currentPreviewBtn.innerText = '▶ 15s Sample';
-            currentPreviewBtn.classList.remove('playing');
-            currentPreviewBtn.disabled = false;
-            currentPreviewBtn = null;
-        }
+
+        const blob = await response.blob();
+        const disposition = response.headers.get('Content-Disposition') || '';
+        const match = disposition.match(/filename\*?=(?:UTF-8''|")?([^";\n]+)/i);
+        const filename = match ? decodeURIComponent(match[1].replace(/"/g, '')) : `${videoId}.mp3`;
+
+        const blobUrl = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = blobUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+    } catch (err) {
+        alert(`Download failed: ${err.message}`);
+    } finally {
+        button.disabled = false;
+        button.innerText = originalText;
+        button.classList.remove('loading');
     }
+}
 
-    async function togglePreview(videoId, button) {
-        if (currentPreviewBtn === button && currentAudio && !currentAudio.paused) {
-            stopCurrentPreview();
-            return;
-        }
-
-        stopCurrentPreview();
-
-        currentPreviewBtn = button;
-        button.disabled = true;
-        button.innerText = 'Buffering...';
-
-        const audio = new Audio(`/api/preview?id=${videoId}`);
-        currentAudio = audio;
-
-        audio.addEventListener('canplaythrough', () => {
-            button.disabled = false;
-            button.innerText = '⏹ Stop Sample';
-            button.classList.add('playing');
-            audio.play();
-        });
-
-        audio.addEventListener('ended', () => {
-            stopCurrentPreview();
-        });
-
-        audio.addEventListener('error', () => {
-            button.innerText = 'Preview Error';
-            setTimeout(() => stopCurrentPreview(), 2000);
-        });
-    }
-
-    function startDownload(videoId, button) {
-        button.disabled = true;
-        button.innerText = 'Converting...';
-        button.classList.add('loading');
-
-        const downloadUrl = `/api/download?id=${videoId}`;
-        
-        // Mobile-friendly download trigger
-        window.location.href = downloadUrl;
-
-        setTimeout(async () => {
-            button.disabled = false;
-            button.innerText = 'Download MP3';
-            button.classList.remove('loading');
-            
-            // Reload the queue so the new song is playable immediately
-            await loadQueue();
-        }, 6000);
-    }
-
-    // --- Continuous Streaming Player Logic ---
-    let libraryQueue = [];
-    let currentIndex = -1;
-    const mainAudio = document.getElementById('mainAudio');
-    const playPauseBtn = document.getElementById('playPauseBtn');
-    const nowPlayingTitle = document.getElementById('nowPlayingTitle');
-
-    async function loadQueue() {
-        try {
-            const response = await fetch('/api/library');
-            const data = await response.json();
-            libraryQueue = data.results || [];
-            
-            if (libraryQueue.length > 0 && currentIndex === -1) {
-                nowPlayingTitle.innerText = `${libraryQueue.length} song(s) ready in library`;
-            }
-        } catch (e) {
-            console.error("Failed to load queue:", e);
-        }
-    }
-
-    function loadTrack(index) {
-        if (index < 0 || index >= libraryQueue.length) return;
-        
-        stopCurrentPreview(); // Stop any 15s snippet that might be playing
-        
-        currentIndex = index;
-        const song = libraryQueue[index];
-        
-        nowPlayingTitle.innerText = `▶ ${song.title}`;
-        mainAudio.src = `/api/stream?id=${song.id}`;
-        mainAudio.play();
-        playPauseBtn.innerText = '⏸';
-    }
-
-    function togglePlay() {
-        if (libraryQueue.length === 0) {
-            alert('Your library is empty. Click "Download MP3" on a song first to add it to your player.');
-            return;
-        }
-
-        if (currentIndex === -1) {
-            loadTrack(0);
-            return;
-        }
-        
-        if (mainAudio.paused) {
-            mainAudio.play();
-            playPauseBtn.innerText = '⏸';
-        } else {
-            mainAudio.pause();
-            playPauseBtn.innerText = '▶';
-        }
-    }
-
-    function playNext() {
-        if (libraryQueue.length === 0) return;
-        if (currentIndex + 1 < libraryQueue.length) {
-            loadTrack(currentIndex + 1);
-        } else {
-            loadTrack(0); // Loop to beginning
-        }
-    }st
-
-    function playPrevious() {
-        if (libraryQueue.length === 0) return;
-        if (currentIndex - 1 >= 0) {
-            loadTrack(currentIndex - 1);
-        } else {
-            loadTrack(libraryQueue.length - 1); // Wrap to end
-        }
-    }
-
-    mainAudio.addEventListener('ended', playNext);
-    document.addEventListener('DOMContentLoaded', loadQueue);
 </script>
 
 </body>

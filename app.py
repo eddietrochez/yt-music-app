@@ -1,42 +1,11 @@
 import os
 import tempfile
+import re
 import shutil
-from flask import Flask, render_template, request, jsonify, send_file
-from flask_sqlalchemy import SQLAlchemy
+from flask import Flask, render_template, request, jsonify, send_file, after_this_request
 import yt_dlp
-from dotenv import load_dotenv
-
-load_dotenv()
-
-# --- Cookie Handling ---
-SECRET_COOKIE = '/etc/secrets/cookies.txt'
-WRITABLE_COOKIE = '/tmp/cookies.txt'
-
-COOKIE_PATH = None
-if os.path.exists(SECRET_COOKIE):
-    shutil.copyfile(SECRET_COOKIE, WRITABLE_COOKIE)
-    COOKIE_PATH = WRITABLE_COOKIE
-elif os.path.exists('cookies.txt'):
-    COOKIE_PATH = 'cookies.txt'
 
 app = Flask(__name__)
-app.config['SQLALCHEMY_DATABASE_URI'] = os.environ.get('DATABASE_URL', 'sqlite:///music_library.db')
-app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
-
-db = SQLAlchemy(app)
-
-class Song(db.Model):
-    id = db.Column(db.Integer, primary_key=True)
-    video_id = db.Column(db.String(20), unique=True, nullable=False)
-    title = db.Column(db.String(200), nullable=False)
-    channel = db.Column(db.String(100))
-    file_path = db.Column(db.String(255), nullable=False)
-
-LIBRARY_DIR = 'library'
-os.makedirs(LIBRARY_DIR, exist_ok=True)
-
-with app.app_context():
-    db.create_all()
 
 def format_duration(seconds):
     if not seconds:
@@ -54,18 +23,12 @@ def search_youtube():
     if not query:
         return jsonify({'error': 'Search query is required'}), 400
 
+    # Search for top 5 results without downloading
     ydl_opts = {
         'extract_flat': True,
         'skip_download': True,
         'quiet': True,
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['android', 'ios', 'web']
-            }
-        }
     }
-    if COOKIE_PATH:
-        ydl_opts['cookiefile'] = COOKIE_PATH
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
@@ -73,17 +36,16 @@ def search_youtube():
             
             items = []
             for entry in search_results.get('entries', []):
+                # Fallback thumbnail URL if direct thumbnail not provided in flat extract
                 video_id = entry.get('id')
                 thumbnail = entry.get('thumbnail') or f"https://i.ytimg.com/vi/{video_id}/hqdefault.jpg"
-                is_saved = Song.query.filter_by(video_id=video_id).first() is not None
                 
                 items.append({
                     'id': video_id,
                     'title': entry.get('title', 'Unknown Title'),
                     'duration': format_duration(entry.get('duration')),
                     'thumbnail': thumbnail,
-                    'channel': entry.get('uploader') or entry.get('channel', 'YouTube'),
-                    'in_library': is_saved
+                    'channel': entry.get('uploader') or entry.get('channel', 'YouTube')
                 })
                 
             return jsonify({'results': items})
@@ -91,9 +53,10 @@ def search_youtube():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-@app.route('/api/preview', methods=['GET'])
-def preview_audio():
-    video_id = request.args.get('id')
+
+@app.route('/api/download', methods=['GET'])
+def download_audio():
+    video_id = request.args.get('id', '').strip()
     if not video_id:
         return "Missing video ID", 400
 
@@ -105,117 +68,47 @@ def preview_audio():
         'postprocessors': [{
             'key': 'FFmpegExtractAudio',
             'preferredcodec': 'mp3',
-            'preferredquality': '128',
-        }],
-        'postprocessor_args': [
-            '-ss', '00:00:10',
-            '-t', '15'
-        ],
-        'outtmpl': os.path.join(temp_dir, 'preview_%(id)s.%(ext)s'),
-        'quiet': True,
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['android', 'ios', 'web']
-            }
-        }
-    }
-    if COOKIE_PATH:
-        ydl_opts['cookiefile'] = COOKIE_PATH
-
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-            info = ydl.extract_info(url, download=True)
-            raw_filename = ydl.prepare_filename(info)
-            mp3_path = raw_filename.rsplit('.', 1)[0] + '.mp3'
-
-        return send_file(mp3_path, mimetype='audio/mpeg')
-
-    except Exception as e:
-        return f"Preview failed: {str(e)}", 500
-
-@app.route('/api/download', methods=['GET'])
-def download_audio():
-    video_id = request.args.get('id')
-    if not video_id:
-        return "Missing video ID", 400
-
-    existing_song = Song.query.filter_by(video_id=video_id).first()
-    
-    if existing_song and os.path.exists(existing_song.file_path):
-        return send_file(
-            existing_song.file_path,
-            as_attachment=True,
-            download_name=f"{existing_song.title}.mp3",
-            mimetype='audio/mpeg'
-        )
-
-    url = f"https://www.youtube.com/watch?v={video_id}"
-    ydl_opts = {
-        'format': 'bestaudio/best',
-        'postprocessors': [{
-            'key': 'FFmpegExtractAudio',
-            'preferredcodec': 'mp3',
             'preferredquality': '192',
         }],
-        'outtmpl': os.path.join(LIBRARY_DIR, '%(id)s_%(title)s.%(ext)s'),
+        'outtmpl': os.path.join(temp_dir, '%(title)s.%(ext)s'),
         'quiet': True,
-        'extractor_args': {
-            'youtube': {
-                'player_client': ['android', 'ios', 'web']
-            }
-        }
     }
-    if COOKIE_PATH:
-        ydl_opts['cookiefile'] = COOKIE_PATH
 
     try:
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             info = ydl.extract_info(url, download=True)
             raw_filename = ydl.prepare_filename(info)
             mp3_path = raw_filename.rsplit('.', 1)[0] + '.mp3'
-            clean_title = info.get('title', 'audio')
-            channel = info.get('uploader', 'Unknown')
 
-        if not existing_song:
-            new_song = Song(video_id=video_id, title=clean_title, channel=channel, file_path=mp3_path)
-            db.session.add(new_song)
-            db.session.commit()
-        else:
-            existing_song.file_path = mp3_path
-            db.session.commit()
+        if not os.path.exists(mp3_path):
+            # Fallback in case yt-dlp/ffmpeg named the output slightly differently
+            mp3_files = [f for f in os.listdir(temp_dir) if f.lower().endswith('.mp3')]
+            if not mp3_files:
+                shutil.rmtree(temp_dir, ignore_errors=True)
+                return "MP3 conversion failed: output file not found", 500
+            mp3_path = os.path.join(temp_dir, mp3_files[0])
+
+        raw_title = info.get('title') or 'audio'
+        safe_title = re.sub(r'[\\/:*?"<>|]+', '_', raw_title).strip() or 'audio'
+        clean_title = f"{safe_title}.mp3"
+
+        @after_this_request
+        def cleanup(response):
+            shutil.rmtree(temp_dir, ignore_errors=True)
+            return response
 
         return send_file(
             mp3_path,
             as_attachment=True,
-            download_name=f"{clean_title}.mp3",
-            mimetype='audio/mpeg'
+            download_name=clean_title,
+            mimetype='audio/mpeg',
         )
 
     except Exception as e:
+        shutil.rmtree(temp_dir, ignore_errors=True)
         return f"Download failed: {str(e)}", 500
 
-@app.route('/api/library', methods=['GET'])
-def get_library():
-    songs = Song.query.all()
-    results = []
-    for song in songs:
-        if os.path.exists(song.file_path):
-            results.append({
-                'id': song.video_id,
-                'title': song.title,
-                'channel': song.channel
-            })
-    return jsonify({'results': results})
 
-@app.route('/api/stream', methods=['GET'])
-def stream_audio():
-    video_id = request.args.get('id')
-    song = Song.query.filter_by(video_id=video_id).first()
-    
-    if song and os.path.exists(song.file_path):
-        return send_file(song.file_path, mimetype='audio/mpeg')
-        
-    return "Song not found", 404
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)
